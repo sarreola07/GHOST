@@ -33,13 +33,59 @@ sudo mkfs.vfat -F 32 -n PX4 /dev/sdX1
 sync
 ```
 
-### Format on Windows / macOS
+### Format on macOS
 
-- **Windows:** right-click the drive → Format → File system **FAT32**, allocation
-  unit 32 KB, Quick Format. If FAT32 is not offered the card is > 32 GB — use a
-  smaller card or a tool that forces FAT32.
-- **macOS:** Disk Utility → select the *device* (not the volume) → Erase →
-  **MS-DOS (FAT)**, scheme **Master Boot Record**.
+First identify the card, and check the SIZE column against the card you inserted:
+
+```bash
+diskutil list
+```
+
+Look for an `(external, physical)` disk whose size matches. Note its identifier
+— `disk4`, say. **Everything below destroys that disk.** Getting this wrong
+targets your system drive, so confirm the size before continuing.
+
+Then, with `N` replaced by your number:
+
+```bash
+diskutil eraseDisk FAT32 PX4 MBRFormat /dev/diskN
+```
+
+Three details, all of which people get wrong:
+
+- Pass the **whole disk** (`/dev/disk4`), never a partition (`/dev/disk4s1`).
+- `MBRFormat` is required. macOS defaults to GPT, which PX4 will not read.
+- `PX4` is the volume label and must be uppercase — `diskutil` rejects lowercase
+  labels for FAT32.
+
+Verify:
+
+```bash
+diskutil info /dev/diskNs1 | grep -E 'File System|Partition Type|Volume Name'
+```
+
+You want `MS-DOS FAT32`. Then eject cleanly — pulling the card without this can
+leave the filesystem dirty:
+
+```bash
+diskutil eject /dev/diskN
+```
+
+> **macOS clutter is harmless.** Once you mount the card again, macOS writes
+> `.Spotlight-V100`, `.fseventsd`, and `._` files to it. PX4 ignores them
+> entirely — do not go hunting for a way to stop it. If you want the card clean
+> anyway: `mdutil -i off /Volumes/PX4`.
+
+**Disk Utility instead of the terminal?** Open it, then **View → Show All
+Devices** first — without that you only see the volume, not the device, and the
+Scheme dropdown you need never appears. Select the top-level device, Erase,
+Format **MS-DOS (FAT)**, Scheme **Master Boot Record**.
+
+### Format on Windows
+
+Right-click the drive → Format → File system **FAT32**, allocation unit 32 KB,
+Quick Format. If FAT32 is not offered the card is > 32 GB — use a smaller card
+or a tool that forces FAT32.
 
 Insert the card into the Pixhawk **with the board unpowered**. The slot is on
 the side; the card clicks in.
@@ -62,6 +108,29 @@ time.
 
 **Target: PX4 v1.13.3** (the version the predecessor project flew on, and the
 last series tested against this board).
+
+### First, find out what is on it now
+
+Plug the board in over USB, wait ~30 s for it to boot, and let QGC connect.
+Then: hamburger menu → **Vehicle Setup** → **Summary**. The firmware and vehicle
+type are in the summary tiles. (**Analyze Tools → MAVLink Inspector →
+`AUTOPILOT_VERSION`** gives the same thing if the Summary page is ambiguous.)
+
+Four outcomes, and what each means:
+
+| What you see | Meaning | Do |
+|---|---|---|
+| PX4 **1.13.x** | Already correct | Nothing. Skip to §2.3. |
+| PX4 **1.14 or newer** | Will not run properly on this board | Reflash **down** to 1.13.3 |
+| **ArduPilot / ArduCopter** | Common on kit-supplied boards | Reflash to PX4 1.13.3 |
+| Connects but no version, or won't connect at all | Could be firmware, could be the cable | [Step 1 §1.4](01-QGROUNDCONTROL.md#14-the-usb-cable-is-a-real-failure-mode) first, then reflash |
+
+A board that arrives with ArduPilot is normal, not a fault — these kits are sold
+for both stacks. Reflashing to PX4 is the same procedure either way.
+
+> Reflashing **erases all parameters**. That is fine here: this is a new build
+> with nothing worth keeping. It is also why §2.5's parameters come *after*
+> flashing rather than before.
 
 ### Flashing
 

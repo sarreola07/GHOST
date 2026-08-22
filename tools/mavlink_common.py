@@ -28,18 +28,28 @@ MAX_SUPPORTED_FW = (1, 13)
 EXPECTED_AUTOSTART = 4001  # Generic Quadcopter (Quad X)
 
 
-def find_fc(default="/dev/ttyACM0"):
-    """Locate the flight controller, preferring the stable by-id path.
+def find_fc(default=None):
+    """Locate the flight controller across Linux and macOS.
 
-    /dev/ttyACM0 renumbers on replug and whenever a second USB serial device
-    appears; /dev/serial/by-id/ does not.
+    Linux exposes the board as /dev/ttyACM*, which renumbers on replug and
+    whenever a second USB serial device appears; /dev/serial/by-id/ does not,
+    so it is tried first.
+
+    macOS names it /dev/cu.usbmodem*. Prefer cu.* over tty.* — opening the
+    tty.* callin device blocks waiting for DTR, so a script using it appears
+    to hang rather than connect.
     """
     for pattern in ("/dev/serial/by-id/*PX4*", "/dev/serial/by-id/*FMU*"):
         matches = sorted(glob.glob(pattern))
         if matches:
             return matches[0]
-    acms = sorted(glob.glob("/dev/ttyACM*"))
-    return acms[0] if acms else default
+    for pattern in ("/dev/ttyACM*", "/dev/cu.usbmodem*"):
+        matches = sorted(glob.glob(pattern))
+        if matches:
+            return matches[0]
+    if default:
+        return default
+    return "/dev/cu.usbmodem1" if sys.platform == "darwin" else "/dev/ttyACM0"
 
 
 def connect(device="auto", baud=115200, timeout=10):
@@ -55,7 +65,12 @@ def connect(device="auto", baud=115200, timeout=10):
         master = mavutil.mavlink_connection(dev, baud=baud)
     except Exception as exc:
         print(f"{BAD} Could not open {dev}: {exc}")
-        print("      Pixhawk plugged in? In the 'dialout' group? See docs/01-QGROUNDCONTROL.md")
+        if sys.platform == "darwin":
+            print("      Pixhawk plugged in? Check: ls /dev/cu.usbmodem*")
+            print("      Nothing listed usually means a charge-only USB cable.")
+        else:
+            print("      Pixhawk plugged in? In the 'dialout' group?")
+        print("      See docs/01-QGROUNDCONTROL.md")
         sys.exit(1)
 
     master.mav.heartbeat_send(

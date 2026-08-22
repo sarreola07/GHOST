@@ -89,7 +89,9 @@ The single most common "my Pixhawk is dead" report is a **charge-only micro-USB
 cable**. Those have power lines only, no data lines — the board's LED lights up,
 and nothing enumerates. Use a cable you have proven carries data.
 
-Check what the machine actually sees, with the Pixhawk plugged in:
+Check what the machine actually sees, with the Pixhawk plugged in.
+
+**Linux:**
 
 ```bash
 lsusb | grep -i -E '26ac|3d robotics|px4'   # 26ac:0011 = PX4 FMU v2.x
@@ -97,9 +99,35 @@ ls -l /dev/ttyACM*                          # should list /dev/ttyACM0
 ls -l /dev/serial/by-id/                    # stable name, survives replug
 ```
 
-The `by-id` path is the one to prefer in scripts — `/dev/ttyACM0` renumbers when
-you unplug and replug, or when a second USB serial device appears. Every tool in
-`tools/` auto-detects via `by-id` and falls back to `ttyACM*`.
+**macOS:**
+
+```bash
+ls -l /dev/cu.usbmodem*                     # the board, e.g. /dev/cu.usbmodem01
+system_profiler SPUSBDataType | grep -i -A4 -E 'px4|fmu|3d robotics'
+```
+
+Nothing listed on either platform, with the board's LED lit, almost always means
+a charge-only cable.
+
+### Device naming, and why `cu.` matters on macOS
+
+| Platform | Path | Note |
+|---|---|---|
+| Linux | `/dev/ttyACM0` | Renumbers on replug |
+| Linux | `/dev/serial/by-id/*PX4*` | Stable — prefer this |
+| macOS | `/dev/cu.usbmodem*` | **Use this one** |
+| macOS | `/dev/tty.usbmodem*` | Do **not** use — see below |
+
+macOS exposes every serial device twice. The `tty.*` "callin" device blocks on
+open until the peer asserts DTR, so a script pointed at it looks like it has
+hung rather than failing. The `cu.*` "callout" device opens immediately. The
+tools in `tools/` pick `cu.*` automatically; if you ever pass `--device` by
+hand, pass the `cu.` one.
+
+There is no `by-id` equivalent on macOS, so the name can change between ports.
+`find_fc()` in `tools/mavlink_common.py` tries `by-id` first, then `ttyACM*`,
+then `cu.usbmodem*` — so it does the right thing on both platforms with no
+flags.
 
 ---
 
