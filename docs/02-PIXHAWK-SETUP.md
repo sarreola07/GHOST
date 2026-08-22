@@ -132,18 +132,47 @@ for both stacks. Reflashing to PX4 is the same procedure either way.
 > with nothing worth keeping. It is also why §2.5's parameters come *after*
 > flashing rather than before.
 
+### You must use a custom firmware file — the dropdown cannot do this
+
+QGC's **Advanced settings** dropdown offers exactly four choices:
+
+- Standard Version (stable)
+- Beta Testing (beta)
+- Developer Build (master)
+- **Custom firmware file...**
+
+There is **no per-version picker**. "Standard Version" means *whatever PX4's
+current stable is today* — which is far newer than 1.13.3 and is precisely the
+firmware that will not run on this board. So for a Pixhawk 2.4.8 the custom-file
+path is not a fallback, it is the only correct route.
+
+### Download the firmware first
+
+```bash
+cd ~/Downloads
+curl -LO https://github.com/PX4/PX4-Autopilot/releases/download/v1.13.3/px4_fmu-v2_default.px4
+curl -LO https://github.com/PX4/PX4-Autopilot/releases/download/v1.13.3/px4_fmu-v3_default.px4
+```
+
+Get both. Which one you need depends on your board's bootloader, and you will
+not know that until you try — see the FMUv2/FMUv3 section below.
+
 ### Flashing
 
 1. **Unplug the Pixhawk.**
 2. In QGC: hamburger menu → **Vehicle Setup** → **Firmware**.
 3. QGC says *"Plug in your device via USB to start firmware upgrade."* Now plug
    it in. QGC catches the board in its bootloader window.
-4. Select **PX4 Pro** ⟶ tick **Advanced settings**.
-5. In the version dropdown choose **Standard Version 1.13.3**. If the dropdown
-   does not offer it, choose **Custom firmware file** and point QGC at a
-   `px4_fmu-v3_default.px4` (or `-v2-`) build downloaded from the PX4 v1.13.3
-   release page.
-6. Click **OK** and leave it alone until it finishes. Do not unplug mid-flash.
+4. Select **PX4 Pro**, then tick **Advanced settings**.
+5. In the dropdown choose **Custom firmware file...** and click **OK**.
+6. Select **`px4_fmu-v2_default.px4`** in the file dialog. Start with v2 — it
+   runs on every 2.4.8 regardless of bootloader.
+7. Leave it alone until it finishes. **Do not unplug mid-flash.**
+
+If QGC rejects the file with a board-ID mismatch, you picked the wrong variant
+for this bootloader. That refusal is a safety net, not a failure — it is QGC
+checking the board ID embedded in the `.px4` file against the connected board.
+Try the other file.
 
 ### FMUv2 vs FMUv3 — the 1 MB / 2 MB question
 
@@ -153,18 +182,18 @@ FMUv2 build strips out modules to fit. Most 2.4.8 boards sold today have the
 fixed 2 MB part and can run the **FMUv3** build with everything enabled — but
 only after the factory bootloader is updated.
 
-QGC auto-detects and will happily flash you the cramped v2 build. To unlock the
-full 2 MB:
+To unlock the full 2 MB, once v2 is flashed and the board boots:
 
-1. Flash normally first (you will get FMUv2).
-2. In QGC → **Parameters**, search `SYS_BL_UPDATE`, set it to **1**, save.
-3. **Reboot the board** (unplug and replug). The bootloader rewrites itself.
-4. Go back to **Firmware** and flash again. QGC should now detect **FMUv3** and
-   install the full build.
+1. QGC → **Parameters**, search `SYS_BL_UPDATE`, set it to **1**, save.
+2. **Reboot the board** (unplug and replug). The bootloader rewrites itself.
+3. Back to **Firmware**, and flash **`px4_fmu-v3_default.px4`** the same way.
 
-If after step 4 QGC still reports FMUv2, your board has the old silicon. That is
-fine — everything in this project works on the v2 build. It just means less
-headroom, and it makes §2.5's `COM_CPU_MAX` note more likely to bite.
+If step 3 is refused with a board-ID mismatch, your board has the old silicon.
+That is fine — everything in this project works on the v2 build. It just means
+less headroom, and it makes §2.5's `COM_CPU_MAX` note more likely to bite.
+
+**This step is optional.** If you would rather get flying and revisit it later,
+stay on v2 and move on to §2.3.
 
 ### Confirm what you actually flashed
 

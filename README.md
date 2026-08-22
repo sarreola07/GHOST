@@ -37,8 +37,13 @@ clean, verifiable phases starting from a bare flight controller.
 > **Firmware version is not a free choice.** PX4 **v1.14 and newer removed the
 > MPU6000 IMU driver**, which is the IMU on the Pixhawk 2.4.8. Boards flashed
 > with v1.14+ hang at boot or report *"IMU not responding."* **v1.13.x is the
-> last series that runs on this board** — pin it deliberately in QGroundControl,
-> do not accept the default "latest stable."
+> last series that runs on this board.**
+>
+> QGroundControl's firmware dropdown has no per-version picker — "Standard
+> Version (stable)" means today's stable, which is exactly the firmware that
+> will not run here. You must download the v1.13.3 `.px4` file and flash it via
+> **Custom firmware file...**. See
+> [docs/02-PIXHAWK-SETUP.md §2.2](docs/02-PIXHAWK-SETUP.md#22-flash-px4-v1133--the-version-matters).
 
 ---
 
