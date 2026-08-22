@@ -1,0 +1,12 @@
+venv/
+__pycache__/
+*.pyc
+
+# QGroundControl AppImage / installers — big, and version-specific
+*.AppImage
+*.dmg
+*.exe
+
+# Flight logs pulled off the SD card
+logs/
+*.ulg

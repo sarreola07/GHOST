@@ -1,0 +1,25 @@
+# Onboard parameters for G.H.O.S.T. F450 (Pixhawk 2.4.8, PX4 v1.13.3)
+#
+# Load from QGroundControl: Vehicle Setup -> Parameters -> Tools -> Load from file
+#
+# Flash firmware and select the airframe (Generic Quadcopter, SYS_AUTOSTART=4001)
+# BEFORE loading this file. Selecting an airframe rewrites a large block of
+# parameters and would undo anything set beforehand.
+#
+# Deliberately NOT in this file:
+#   SYS_AUTOSTART  - pick the airframe in the QGC UI so it applies the full
+#                    config and restarts the board properly
+#   RC_MAP_*       - produced by radio calibration, not by hand
+#   COM_FLTMODE*   - set on the QGC Flight Modes page
+#   BAT1_*         - must be measured against a multimeter, see params doc
+#   RC_FAILS_THR   - depends on your receiver failsafe behaviour; test first
+#
+# Reasoning for every value: ghost-f450-baseline.md
+#
+# MAV ID	COMPONENT ID	PARAM NAME	VALUE	(TYPE)
+1	1	COM_CPU_MAX	-1.0	9
+1	1	COM_ARM_WO_GPS	1	6
+1	1	COM_RC_IN_MODE	0	6
+1	1	CBRK_IO_SAFETY	0	6
+1	1	EKF2_AID_MASK	1	6
+1	1	NAV_RCL_ACT	3	6
