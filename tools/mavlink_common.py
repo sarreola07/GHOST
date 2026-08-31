@@ -13,8 +13,11 @@ import time
 
 try:
     from pymavlink import mavutil
+    from serial import SerialException
 except ImportError:  # pragma: no cover - environment guard
     sys.exit("pymavlink is not installed. Run: bash setup.sh, then use ./venv/bin/python")
+
+import portinfo
 
 # Terminal markers, shared so every tool reads the same way.
 OK = "\033[92m[ OK ]\033[0m"
@@ -52,13 +55,19 @@ def find_fc(default=None):
     return "/dev/cu.usbmodem1" if sys.platform == "darwin" else "/dev/ttyACM0"
 
 
-def connect(device="auto", baud=115200, timeout=10):
-    """Open the link and wait for a heartbeat, or exit with a useful message.
+def _handshake(master, timeout):
+    """Announce ourselves as a GCS, then wait for the vehicle's heartbeat.
 
-    PX4 v1.13+ keeps the USB port silent until it hears MAVLink from the host,
-    so we announce ourselves as a GCS before waiting. Skipping this is why a
-    perfectly healthy board looks dead.
+    PX4 v1.13+ keeps the USB port silent until it hears MAVLink from the host.
+    Skipping this is why a perfectly healthy board looks dead.
     """
+    master.mav.heartbeat_send(
+        mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+    return master.wait_heartbeat(timeout=timeout)
+
+
+def connect(device="auto", baud=115200, timeout=10, retry=True):
+    """Open the link and wait for a heartbeat, or exit with a useful message."""
     dev = find_fc() if device == "auto" else device
     print(f"{INF} Connecting to {dev} @ {baud} baud ...")
     try:
@@ -73,13 +82,42 @@ def connect(device="auto", baud=115200, timeout=10):
         print("      See docs/01-QGROUNDCONTROL.md")
         sys.exit(1)
 
-    master.mav.heartbeat_send(
-        mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
-    hb = master.wait_heartbeat(timeout=timeout)
+    # macOS lets a second process open a cu.* device that is already in use, so
+    # a port conflict does NOT fail at open() the way it does on Linux — it
+    # fails on the first read, as SerialException ("device reports readiness to
+    # read but returned no data"). A re-enumerating board or a marginal cable
+    # raise the same thing, so retry once before blaming anything.
+    try:
+        hb = _handshake(master, timeout)
+    except (SerialException, OSError) as exc:
+        master.close()
+        if retry:
+            print(f"{WRN} Serial read failed: {exc}")
+            print(f"{WRN} Retrying once ...")
+            time.sleep(2)
+            return connect(device, baud, timeout, retry=False)
+
+        print(f"{BAD} Lost the serial link to {dev}: {exc}")
+        conflict = portinfo.describe(dev)
+        if conflict:
+            print(f"      {conflict}")
+            print("      Only one program can own the port. Quit that one, or read")
+            print("      the board through QGC instead:")
+            print("        --device udpin:127.0.0.1:14550   (with MAVLink forwarding on)")
+        else:
+            print("      Nothing else holds the port, so this is the board or the cable.")
+            print("      Unplug, replug, wait ~30s for PX4 to boot, and prefer a direct")
+            print("      USB port over a hub. A marginal cable fails exactly like this.")
+        print("      See docs/00-VERIFY.md")
+        sys.exit(1)
+
     if hb is None:
         print(f"{BAD} No heartbeat within {timeout}s.")
         print("      Give PX4 ~30s after plugging in, and close QGroundControl —")
         print("      only one program can own the serial port.")
+        conflict = portinfo.describe(dev)
+        if conflict:
+            print(f"      {conflict}")
         sys.exit(1)
     return master, hb
 
