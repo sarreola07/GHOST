@@ -53,16 +53,18 @@ Everything below is done on **your laptop, on the bench, with no propellers
 installed and no battery connected.** The drone does not need to be assembled.
 
 ```
-Phase 0  ->  laptop: install QGroundControl
+Phase 0  ->  laptop: python3 tools/doctor.py   (verify the machine itself)
+         ->  laptop: install QGroundControl
          ->  Pixhawk: fresh SD card, flash PX4 v1.13.3
          ->  QGC: airframe, sensor calibration, radio, flight modes, failsafes
-         ->  verify from the command line with tools/check_pixhawk.py
+         ->  verify from the command line with tools/doctor.py
 ```
 
 Follow the guides in order:
 
 | # | Guide | What you finish with |
 |---|---|---|
+| 0 | [docs/00-VERIFY.md](docs/00-VERIFY.md) | One command that checks the whole bench setup, and tells you which program is holding the serial port |
 | 1 | [docs/01-QGROUNDCONTROL.md](docs/01-QGROUNDCONTROL.md) | QGC running locally, serial port permissions correct, ModemManager out of the way |
 | 2 | [docs/02-PIXHAWK-SETUP.md](docs/02-PIXHAWK-SETUP.md) | SD card formatted, PX4 v1.13.3 flashed, airframe set, all sensors calibrated |
 | 3 | [docs/03-RADIO-FS-I6X.md](docs/03-RADIO-FS-I6X.md) | FS-i6X bound, PPM output on, 6 channels mapped, flight modes + kill switch assigned |
@@ -70,14 +72,19 @@ Follow the guides in order:
 Then confirm it independently of QGC:
 
 ```bash
-bash setup.sh                            # venv + serial access, one time
-./venv/bin/python tools/check_pixhawk.py # MAVLink link, firmware, sensors
-./venv/bin/python tools/check_rc.py      # live stick values from the FS-i6X
-./venv/bin/python tools/preflight_audit.py  # read-only health + parameter report
+bash setup.sh                               # venv + serial access, one time
+python3 tools/doctor.py                     # START HERE — host, QGC, link, board
+./venv/bin/python tools/preflight_audit.py  # modes, failsafes, baseline parameters
+./venv/bin/python tools/check_rc.py         # live stick values from the FS-i6X
 ```
 
-`check_pixhawk.py` exiting `0` and `preflight_audit.py` showing no red lines is
-the definition of "Phase 0 complete."
+`doctor.py` is the single entry point: it verifies the laptop, finds the board,
+names whatever is holding the serial port, and then runs `check_pixhawk.py`
+against the vehicle. Run it first, always — see
+[docs/00-VERIFY.md](docs/00-VERIFY.md).
+
+`doctor.py` exiting `0` and `preflight_audit.py` showing no red lines is the
+definition of "Phase 0 complete."
 
 ---
 
@@ -86,6 +93,7 @@ the definition of "Phase 0 complete."
 ```
 GHOST/
 ├── docs/
+│   ├── 00-VERIFY.md           step 0 — one command to verify the environment
 │   ├── 01-QGROUNDCONTROL.md   step 1 — ground station on your laptop
 │   ├── 02-PIXHAWK-SETUP.md    step 2 — SD card, firmware, airframe, calibration
 │   ├── 03-RADIO-FS-I6X.md     step 3 — FS-i6X binding, PPM, channel map
@@ -95,6 +103,7 @@ GHOST/
 ├── params/
 │   └── ghost-f450-baseline.md the parameter set this build expects, with reasons
 ├── tools/
+│   ├── doctor.py              ONE COMMAND — host, venv, QGC, port, board
 │   ├── check_pixhawk.py       MAVLink link + firmware + telemetry check
 │   ├── check_rc.py            live RC channel monitor / mapping audit
 │   └── preflight_audit.py     read-only pre-flight health report
