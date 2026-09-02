@@ -45,10 +45,11 @@ WRN = "\033[93m[WARN]\033[0m"
 SERIAL_PATTERNS = ("/dev/serial/by-id/*PX4*", "/dev/serial/by-id/*FMU*",
                    "/dev/ttyACM*", "/dev/cu.usbmodem*")
 
-# QGC's default MAVLink forwarding target. Application Settings -> General ->
-# MAVLink -> "Enable MAVLink forwarding" sends a copy of the link here, which
-# lets these tools read the board without taking the serial port away from QGC.
-QGC_FORWARD = "udpin:127.0.0.1:14550"
+# QGC's default MAVLink forwarding target. Application Settings -> TELEMETRY ->
+# MAVLink Forwarding -> Enable sends a copy of the link here, which lets these
+# tools read the board without taking the serial port away from QGC. QGC 5.x
+# defaults the host box to localhost:14445; match whatever it actually shows.
+QGC_FORWARD = "udpin:127.0.0.1:14445"
 
 SECTIONS = []
 

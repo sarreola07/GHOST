@@ -194,7 +194,7 @@ def audit_baseline(master):
 def main():
     ap = argparse.ArgumentParser(description="Read-only pre-flight audit")
     ap.add_argument("--device", default="auto",
-                    help="serial device, 'auto', or udpin:127.0.0.1:14550 "
+                    help="serial device, 'auto', or udpin:127.0.0.1:14445 "
                          "to read through QGC's MAVLink forwarding")
     ap.add_argument("--baud", type=int, default=115200)
     args = ap.parse_args()

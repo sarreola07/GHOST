@@ -19,6 +19,36 @@ except ImportError:  # pragma: no cover - environment guard
 
 import portinfo
 
+
+def _patch_pymavlink_instance_bug():
+    """Work around a crash in pymavlink 2.4.x's multi-instance message handling.
+
+    mavutil.add_message() stores a message with no instance value via a path
+    that never creates the _instances dict. If a later message of the SAME type
+    does carry an instance value, it takes the other branch and indexes into
+    that missing dict:
+
+        messages[mtype]._instances[instance_value] = msg
+        TypeError: 'NoneType' object does not support item assignment
+
+    PX4 emits such messages -- ESC_STATUS and BATTERY_STATUS among them -- so
+    any long-running read can hit this. Create the dict before handing off.
+    """
+    original = mavutil.add_message
+
+    def add_message(messages, mtype, msg):
+        existing = messages.get(mtype)
+        if existing is not None and getattr(existing, "_instances", None) is None:
+            field = getattr(msg, "_instance_field", None)
+            if field is not None and getattr(msg, field, None) is not None:
+                existing._instances = {}
+        return original(messages, mtype, msg)
+
+    mavutil.add_message = add_message
+
+
+_patch_pymavlink_instance_bug()
+
 # Terminal markers, shared so every tool reads the same way.
 OK = "\033[92m[ OK ]\033[0m"
 BAD = "\033[91m[FAIL]\033[0m"
@@ -50,36 +80,73 @@ def find_fc(default=None):
         matches = sorted(glob.glob(pattern))
         if matches:
             return matches[0]
-    if default:
-        return default
-    return "/dev/cu.usbmodem1" if sys.platform == "darwin" else "/dev/ttyACM0"
+    # No invented fallback path: handing back a device that does not exist
+    # turns "nothing is plugged in" into a confusing ENOENT for a name the
+    # user has never seen. None means "nothing found", and connect() says so.
+    return default
 
 
 def _handshake(master, timeout):
-    """Announce ourselves as a GCS, then wait for the vehicle's heartbeat.
+    """Announce ourselves as a GCS, then wait for the VEHICLE's heartbeat.
 
     PX4 v1.13+ keeps the USB port silent until it hears MAVLink from the host.
     Skipping this is why a perfectly healthy board looks dead.
+
+    Deliberately not mavutil.wait_heartbeat(): that matches the first heartbeat
+    from anyone. On a QGC MAVLink-forwarded UDP link, QGC emits its own
+    heartbeat (system 255, MAV_TYPE_GCS) alongside the vehicle's, and latching
+    onto it aims every later param request at QGC — which answers none of them.
+    The symptom is a clean connection where every read returns None.
     """
     master.mav.heartbeat_send(
         mavutil.mavlink.MAV_TYPE_GCS, mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
-    return master.wait_heartbeat(timeout=timeout)
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        hb = master.recv_match(type="HEARTBEAT", blocking=True, timeout=1)
+        if hb is None:
+            continue
+        if (hb.type == mavutil.mavlink.MAV_TYPE_GCS
+                or hb.autopilot == mavutil.mavlink.MAV_AUTOPILOT_INVALID):
+            continue  # another ground station, not the aircraft
+        master.target_system = hb.get_srcSystem()
+        master.target_component = hb.get_srcComponent()
+        return hb
+    return None
 
 
 def connect(device="auto", baud=115200, timeout=10, retry=True):
     """Open the link and wait for a heartbeat, or exit with a useful message."""
     dev = find_fc() if device == "auto" else device
+    if not dev:
+        print(f"{BAD} No flight controller found on any serial port.")
+        print("      Plug the Pixhawk in over USB and give PX4 ~30s to boot.")
+        print("      If it was working a moment ago, the USB link dropped:")
+        print("      reseat both ends, and prefer a direct port over a hub.")
+        print("      A charge-only cable enumerates nothing at all.")
+        print("      See docs/00-VERIFY.md")
+        sys.exit(1)
     print(f"{INF} Connecting to {dev} @ {baud} baud ...")
     try:
         master = mavutil.mavlink_connection(dev, baud=baud)
     except Exception as exc:
         print(f"{BAD} Could not open {dev}: {exc}")
-        if sys.platform == "darwin":
+        # "Resource busy" is a port conflict, not a missing board. Say so before
+        # sending anyone off to check their USB cable.
+        conflict = portinfo.describe(dev)
+        if conflict:
+            print(f"      {conflict}")
+            print("      Only one program can own the port. Quit that one.")
+            print("      (QGC MAVLink forwarding does NOT help here: it is one-way,")
+            print("       so it cannot read or write parameters.)")
+            print("      See docs/00-VERIFY.md")
+        elif sys.platform == "darwin":
             print("      Pixhawk plugged in? Check: ls /dev/cu.usbmodem*")
             print("      Nothing listed usually means a charge-only USB cable.")
+            print("      See docs/01-QGROUNDCONTROL.md")
         else:
             print("      Pixhawk plugged in? In the 'dialout' group?")
-        print("      See docs/01-QGROUNDCONTROL.md")
+            print("      See docs/01-QGROUNDCONTROL.md")
         sys.exit(1)
 
     # macOS lets a second process open a cu.* device that is already in use, so
@@ -101,9 +168,8 @@ def connect(device="auto", baud=115200, timeout=10, retry=True):
         conflict = portinfo.describe(dev)
         if conflict:
             print(f"      {conflict}")
-            print("      Only one program can own the port. Quit that one, or read")
-            print("      the board through QGC instead:")
-            print("        --device udpin:127.0.0.1:14550   (with MAVLink forwarding on)")
+            print("      Only one program can own the port. Quit that one.")
+            print("      (QGC MAVLink forwarding is one-way — telemetry only.)")
         else:
             print("      Nothing else holds the port, so this is the board or the cable.")
             print("      Unplug, replug, wait ~30s for PX4 to boot, and prefer a direct")
@@ -120,6 +186,38 @@ def connect(device="auto", baud=115200, timeout=10, retry=True):
             print(f"      {conflict}")
         sys.exit(1)
     return master, hb
+
+
+def probe_two_way(master, timeout=4.0):
+    """True if the vehicle answers a request, i.e. the link carries our traffic.
+
+    QGroundControl's MAVLink forwarding (5.x) is one-way: it fires telemetry at
+    the UDP port but relays nothing back to the vehicle. Streamed messages keep
+    arriving, so the link looks healthy, while every request-and-response
+    exchange -- which includes reading a parameter -- times out silently.
+    """
+    master.mav.param_request_read_send(
+        master.target_system, master.target_component, b"SYS_AUTOSTART", -1)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if master.recv_match(type="PARAM_VALUE", blocking=True, timeout=1):
+            return True
+    return False
+
+
+def require_two_way(master, dev):
+    """Exit with an explanation if the link cannot carry requests."""
+    if probe_two_way(master):
+        return
+    print(f"{BAD} This link is receive-only — the vehicle gets nothing we send.")
+    if str(dev).startswith(("udp", "tcp")):
+        print("      QGroundControl's MAVLink forwarding only sends telemetry OUT.")
+        print("      It cannot read or write parameters. Quit QGroundControl and")
+        print("      connect over USB instead:  --device auto")
+    else:
+        print("      Something is consuming our transmissions. Check for a second")
+        print("      program on this port, and see docs/00-VERIFY.md")
+    sys.exit(1)
 
 
 def read_param(master, name, timeout=3.0):

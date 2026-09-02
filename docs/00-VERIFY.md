@@ -50,16 +50,33 @@ Two ways out:
 
 **Quit QGroundControl**, then re-run. Simplest, and gives the cleanest read.
 
-**Or leave QGC running and use its MAVLink forwarding.** In QGC:
-Application Settings → General → MAVLink → *Enable MAVLink forwarding*, host
-`127.0.0.1:14550`. Then:
+**Or leave QGC running and use its MAVLink forwarding — with one big caveat.**
+In QGC: Application Settings → **Telemetry** → *MAVLink Forwarding* → **Enable**
+(QGC 5.x defaults the host box to `localhost:14445`). Then:
 
 ```bash
 python3 tools/doctor.py --udp
 ```
 
-Both programs now read the board at once. The forwarded link is a copy, so it
-stays read-only from these tools' point of view.
+> **QGC's forwarding is ONE-WAY.** Measured on QGC 5.0: telemetry streams out
+> richly — 24 message types, ATTITUDE and HIGHRES_IMU at 250 Hz — but nothing
+> sent back reaches the vehicle. Since reading a parameter requires a request to
+> arrive at the board, **parameters cannot be read or written over a forwarded
+> link at all**, only watched.
+>
+> What works: anything PX4 streams unprompted — `RC_CHANNELS` (so
+> `map_switches.py --watch`), `HEARTBEAT` (so flight-mode changes), attitude,
+> IMU, servo outputs.
+>
+> What does not: `preflight_audit.py`, `apply_baseline.py`,
+> `set_flight_modes.py`, and the parameter half of `check_pixhawk.py`. Those
+> need the USB port, which means quitting QGroundControl.
+>
+> The tools detect this and say so rather than reporting every value as `None`.
+
+QGC also emits its own heartbeat (system 255) onto that link. The tools skip it
+and latch onto the autopilot; a plain `wait_heartbeat()` would not, and would
+then aim every request at QGC.
 
 ---
 
@@ -67,7 +84,7 @@ stays read-only from these tools' point of view.
 
 ```bash
 python3 tools/doctor.py --no-board     # laptop only, board not plugged in
-python3 tools/doctor.py --udp          # via QGC MAVLink forwarding
+python3 tools/doctor.py --udp          # via QGC MAVLink forwarding (14445)
 python3 tools/doctor.py --device /dev/cu.usbmodem01   # skip auto-discovery
 ```
 
