@@ -10,6 +10,7 @@ parameters this build expects. Sends no commands and never arms.
 
 Close QGroundControl first — only one program can own the serial port.
 """
+import argparse
 import sys
 
 from mavlink_common import OK, BAD, INF, WRN, EXPECTED_AUTOSTART, connect, read_param
@@ -27,12 +28,23 @@ MAG_ROTATIONS = {-1: "not set", 0: "ROLL_0 (arrow forward, default)",
 GPS_FIXES = {0: "no GPS", 1: "NO FIX", 2: "2D fix", 3: "3D fix",
              4: "DGPS", 5: "RTK-float", 6: "RTK-fixed"}
 
+# Hard failures, collected so the exit code matches what was printed. A tool
+# that prints [FAIL] and exits 0 cannot gate anything.
+FAILURES = []
+
+
+def fail(msg, *hints):
+    print(f"  {BAD} {msg}")
+    for hint in hints:
+        print(f"       {hint}")
+    FAILURES.append(msg)
+
 
 def audit_sensors(master):
     print("\n=== Sensor health (what preflight will complain about) ===")
     status = master.recv_match(type="SYS_STATUS", blocking=True, timeout=5)
     if not status:
-        print(f"  {BAD} No SYS_STATUS — cannot read sensor health")
+        fail("No SYS_STATUS — cannot read sensor health")
         return
     unhealthy = []
     for bit, entry in sorted(mavutil.mavlink.enums["MAV_SYS_STATUS_SENSOR"].items()):
@@ -46,7 +58,7 @@ def audit_sensors(master):
             unhealthy.append(name)
     if unhealthy:
         for name in unhealthy:
-            print(f"  {BAD} unhealthy: {name}")
+            fail(f"unhealthy sensor: {name}")
     else:
         print(f"  {OK} all enabled sensors healthy")
     print(f"  {INF} battery: {status.voltage_battery / 1000.0:.2f} V")
@@ -71,7 +83,7 @@ def audit_compass(master):
               f"priority={priority}  "
               f"offsets {'present (calibrated)' if calibrated else 'ZERO -> NOT CALIBRATED'}")
     if found == 0:
-        print(f"  {BAD} No magnetometer registered — compass not detected")
+        fail("No magnetometer registered — compass not detected")
     elif found > 1:
         print(f"  {WRN} {found} compasses registered. The internal one on a Pixhawk 2.4.8")
         print(f"       sits next to the power traces and is noisy. If calibration keeps")
@@ -83,7 +95,7 @@ def audit_gps(master):
     print("\n=== GPS ===")
     gps = master.recv_match(type="GPS_RAW_INT", blocking=True, timeout=5)
     if not gps:
-        print(f"  {BAD} No GPS_RAW_INT — module not talking")
+        print(f"  {WRN} No GPS_RAW_INT — module not connected, or not talking")
         return
     mark = OK if gps.fix_type >= 3 else WRN
     print(f"  {mark} fix: {GPS_FIXES.get(gps.fix_type, gps.fix_type)}   "
@@ -96,7 +108,7 @@ def audit_flight_modes(master):
     channel = read_param(master, "RC_MAP_FLTMODE")
     print(f"\n=== Flight-mode switch (channel {channel}) ===")
     if not channel:
-        print(f"  {BAD} No mode channel mapped. Expected channel 5 (SwC).")
+        fail("No mode channel mapped. Expected channel 5 (SwC).")
     stabilized_slots = []
     for slot in range(1, 7):
         mode = read_param(master, f"COM_FLTMODE{slot}")
@@ -120,8 +132,8 @@ def audit_safety(master):
     if kill:
         print(f"  {OK} RC_MAP_KILL_SW = {kill} (kill switch mapped)")
     else:
-        print(f"  {BAD} RC_MAP_KILL_SW = 0 — NO KILL SWITCH. Do not arm.")
-        print(f"       docs/03-RADIO-FS-I6X.md §3.6")
+        fail("RC_MAP_KILL_SW = 0 — NO KILL SWITCH. Do not arm.",
+             "docs/03-RADIO-FS-I6X.md §3.6")
 
     rc_loss = read_param(master, "NAV_RCL_ACT")
     print(f"  {INF} NAV_RCL_ACT (RC loss)  = {rc_loss} -> "
@@ -142,9 +154,10 @@ def audit_safety(master):
     if breaker is None:
         print(f"  {WRN} CBRK_IO_SAFETY could not be read")
     elif breaker == 22027:
-        print(f"  {WRN} CBRK_IO_SAFETY = 22027 — the physical safety switch is BYPASSED.")
-        print(f"       This build keeps the switch live. Set it back to 0 unless you have")
-        print(f"       a reason. See params/ghost-f450-baseline.md")
+        print(f"  {WRN} CBRK_IO_SAFETY = 22027 — physical safety switch BYPASSED.")
+        print(f"       Deliberate on this build (see params/ghost-f450-baseline.md),")
+        print(f"       but it means nothing physical stops the motors arming.")
+        print(f"       PROPS OFF for every bench session.")
     else:
         print(f"  {OK} CBRK_IO_SAFETY = {breaker} (safety switch active)")
 
@@ -157,7 +170,7 @@ def audit_baseline(master):
     elif autostart == EXPECTED_AUTOSTART:
         print(f"  {OK} SYS_AUTOSTART  = {autostart} (Generic Quadcopter)")
     else:
-        print(f"  {BAD} SYS_AUTOSTART  = {autostart}, expected {EXPECTED_AUTOSTART}")
+        fail(f"SYS_AUTOSTART  = {autostart}, expected {EXPECTED_AUTOSTART}")
         if autostart == 6001:
             print(f"       6001 is the predecessor's DJI F550 hexa — wrong frame.")
 
@@ -167,8 +180,9 @@ def audit_baseline(master):
     elif cpu_max == -1:
         print(f"  {OK} COM_CPU_MAX    = -1 (FMUv2 CPU-load check disabled)")
     else:
-        print(f"  {BAD} COM_CPU_MAX    = {cpu_max} — this board reports no CPU load, so")
-        print(f"       preflight fails forever with 'No CPU load information'. Set -1.")
+        fail(f"COM_CPU_MAX = {cpu_max}, must be -1 on this board",
+             "FMUv2 reports no CPU load, so preflight fails forever with",
+             "'No CPU load information' and the board refuses to arm.")
 
     wo_gps = read_param(master, "COM_ARM_WO_GPS")
     mark = OK if wo_gps == 1 else WRN
@@ -179,7 +193,14 @@ def audit_baseline(master):
 
 
 def main():
-    master, _ = connect()
+    ap = argparse.ArgumentParser(description="Read-only pre-flight audit")
+    ap.add_argument("--device", default="auto",
+                    help="serial device, 'auto', or udpin:127.0.0.1:14445 "
+                         "to read through QGC's MAVLink forwarding")
+    ap.add_argument("--baud", type=int, default=115200)
+    args = ap.parse_args()
+
+    master, _ = connect(args.device, args.baud)
     print(f"{OK} Connected (system {master.target_system})")
 
     audit_sensors(master)
@@ -191,6 +212,11 @@ def main():
 
     master.close()
     print(f"\n{INF} Audit complete — read-only, nothing was changed.")
+    if FAILURES:
+        print(f"\n{BAD} {len(FAILURES)} blocking problem(s):")
+        for msg in FAILURES:
+            print(f"       - {msg}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
