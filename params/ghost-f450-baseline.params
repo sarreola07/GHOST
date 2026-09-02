@@ -13,6 +13,8 @@
 #   COM_FLTMODE*   - set on the QGC Flight Modes page
 #   BAT1_*         - must be measured against a multimeter, see params doc
 #   RC_FAILS_THR   - depends on your receiver failsafe behaviour; test first
+#   MPC_THR_HOVER  - measure it in a hover; MPC_USE_HTE=1 also corrects it in
+#                    flight, so the static value only shapes the first seconds
 #
 # Reasoning for every value: ghost-f450-baseline.md
 #
@@ -23,3 +25,9 @@
 1	1	CBRK_IO_SAFETY	0	6
 1	1	EKF2_AID_MASK	1	6
 1	1	NAV_RCL_ACT	3	6
+# Auto takeoff and landing, tuned gentle. PX4 defaults (1.5 / 0.7 m/s) are brisk
+# for a first automated flight on a 450-class frame; these make both ends
+# unhurried and easy to abort out of. MPC_LAND_CRWL (0.3) already handles the
+# final few centimetres.
+1	1	MPC_TKO_SPEED	1.0	9
+1	1	MPC_LAND_SPEED	0.5	9
