@@ -50,7 +50,7 @@ page's tools menu.
 
 | Parameter | Value | Why |
 |---|---|---|
-| `CBRK_IO_SAFETY` | **`0`** (default, enabled) | The predecessor set `22027` to bypass the physical safety switch. That was convenient on a bench and it removed a mechanical safeguard. On this build the switch stays live. Bypass it later only with a reason you can state out loud. |
+| `CBRK_IO_SAFETY` | **`22027`** (bypassed) | Reversed on 2026-09-01, with the reason stated: the switch repeatedly denied arming in the field — `Arming denied! Press safety switch first` appears in three separate flight logs, costing 9–13 s per attempt and several aborted flights. The interlock was blocking flying more reliably than it was preventing accidents. **What this costs:** nothing physical now stands between a stick command and spinning motors, so props come off for every bench session without exception. Set back to `0` to restore the interlock. |
 
 ---
 

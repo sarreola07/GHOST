@@ -154,9 +154,10 @@ def audit_safety(master):
     if breaker is None:
         print(f"  {WRN} CBRK_IO_SAFETY could not be read")
     elif breaker == 22027:
-        print(f"  {WRN} CBRK_IO_SAFETY = 22027 — the physical safety switch is BYPASSED.")
-        print(f"       This build keeps the switch live. Set it back to 0 unless you have")
-        print(f"       a reason. See params/ghost-f450-baseline.md")
+        print(f"  {WRN} CBRK_IO_SAFETY = 22027 — physical safety switch BYPASSED.")
+        print(f"       Deliberate on this build (see params/ghost-f450-baseline.md),")
+        print(f"       but it means nothing physical stops the motors arming.")
+        print(f"       PROPS OFF for every bench session.")
     else:
         print(f"  {OK} CBRK_IO_SAFETY = {breaker} (safety switch active)")
 
